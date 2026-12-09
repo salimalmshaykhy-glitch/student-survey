@@ -17,13 +17,13 @@
   <!-- الخطوة 1: الدخول -->
   <section id="step-login" class="card">
     <h2>قبل أن تبدأ</h2>
-    <p>عزيزي الطالب، هذا الاستبيان يساعدنا على فهم تجربتك بين المدرسة والمعهد. إجاباتك لا تؤثر في درجاتك بأي شكل، ولا يوجد فيه جواب صحيح وآخر خاطئ. أجب بما تراه فعلًا، فصدقك هو ما يفيدك ويفيدنا.</p>
-    <label class="field" for="cls">الصف والشعبة</label>
+    <p>عزيزي الطالب، نريد أن نعرف تجربتك في المدرسة وفي المعهد. إجاباتك لا تؤثر على درجاتك أبدًا، ولا توجد إجابة صحيحة وأخرى خاطئة. اكتب ما تراه فعلًا.</p>
+    <label class="field" for="cls">صفك</label>
     <select id="cls"><option value="">جارٍ التحميل…</option></select>
     <label class="field" for="name">الاسم</label>
     <select id="name" disabled><option value="">اختر الصف أولًا</option></select>
     <label class="field" for="code">رمز الطالب</label>
-    <input type="password" id="code" inputmode="numeric" autocomplete="off" placeholder="الرمز الذي أعطاك إياه المشرف">
+    <input type="password" id="code" inputmode="numeric" autocomplete="off" placeholder="الرمز المكتوب في ورقتك">
     <p id="login-err" class="error"></p>
     <div class="actions"><button id="start">ابدأ الاستبيان</button></div>
   </section>
@@ -83,8 +83,15 @@ $('#start').onclick = async () => {
 };
 
 // ---------- عرض الأسئلة ----------
+const HINT = {
+  single: '<span class="hint one">◉ اختر إجابة واحدة فقط</span>',
+  multi: q => `<span class="hint many">☑ يمكنك اختيار أكثر من إجابة <strong class="max">اختر حتى ${q.max}</strong> <em id="${q.id}_count">اخترت 0 من ${q.max}</em></span>`,
+  scale: '<span class="hint one">◉ اختر رقمًا واحدًا</span>',
+  likert: '<span class="hint one">لكل جملة: اضغط رقمًا لرأيك قبل المعهد، ورقمًا لرأيك الآن</span>',
+};
 function qHtml(q) {
-  const head = `<div class="qt"><b>${q.n}.</b>${esc(q.text)}</div>`;
+  const h = HINT[q.type];
+  const head = `<div class="qt"><b>${q.n}.</b>${esc(q.text)}</div>` + (h ? (typeof h === 'function' ? h(q) : h) : '');
   if (q.type === 'single' || q.type === 'multi') {
     const t = q.type === 'single' ? 'radio' : 'checkbox';
     const opts = q.options.map(o => `<label class="opt"><input type="${t}" name="${q.id}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('');
@@ -98,16 +105,26 @@ function qHtml(q) {
   if (q.type === 'short') return head + `<input type="text" name="${q.id}">`;
   if (q.type === 'essay') return head + `<textarea name="${q.id}"></textarea>`;
   if (q.type === 'likert') {
-    const sel = n => `<select name="${n}"><option value="">—</option>${[1, 2, 3, 4, 5].map(v => `<option>${v}</option>`).join('')}</select>`;
-    const rows = q.statements.map((s, k) => `<tr data-k="${k}"><td class="st">${k + 1}. ${esc(s)}</td><td>${sel(q.id + '_b' + k)}</td><td>${sel(q.id + '_n' + k)}</td></tr>`).join('');
-    return head + `<table class="likert"><thead><tr><th style="text-align:right">العبارة</th><th>قبل المعهد</th><th>الآن</th></tr></thead><tbody>${rows}</tbody></table>`;
+    // بطاقة لكل جملة، وتنتقل التالية وحدها بعد الإجابة
+    const N = q.statements.length;
+    const row = (name, label, cls) => `<div class="lk-row ${cls}"><span class="lk-lbl">${label}</span><div class="lk-btns">${[1, 2, 3, 4, 5].map(v =>
+      `<label><input type="radio" name="${name}" value="${v}"><span>${v}</span></label>`).join('')}</div></div>`;
+    const cards = q.statements.map((s, k) => `<div class="lk-card ${k ? 'hidden' : ''}" data-k="${k}">
+      <div class="lk-count">الجملة ${k + 1} من ${N}</div>
+      <div class="lk-st">${esc(s)}</div>
+      ${row(q.id + '_b' + k, 'قبل المعهد', 'b')}${row(q.id + '_n' + k, 'الآن', 'n')}
+      <div class="lk-ends"><span>1 = لا أوافق أبدًا</span><span>5 = أوافق تمامًا</span></div></div>`).join('');
+    const dots = q.statements.map((_, k) => `<button type="button" class="lk-dot" data-k="${k}" aria-label="الجملة ${k + 1}"></button>`).join('');
+    return head + `<div class="lk" data-lk="${q.id}">${cards}
+      <div class="lk-nav"><button type="button" class="ghost lk-prev">→ السابقة</button><div class="lk-dots">${dots}</div><button type="button" class="ghost lk-next">التالية ←</button></div>
+      <p class="lk-done hidden">✓ أكملت كل الجمل</p></div>`;
   }
   return head;
 }
 
 function renderSurvey() {
   const f = $('#survey');
-  f.innerHTML = `<div class="card"><h2>أهلًا ${esc(me.name)}</h2><p class="note">أجب عن جميع الأسئلة، ثم اضغط «إرسال» في آخر الصفحة.</p></div>` +
+  f.innerHTML = `<div class="card"><h2>أهلًا ${esc(me.name)}</h2><p class="note">أجب عن كل الأسئلة، ثم اضغط «إرسال» في آخر الصفحة.</p></div>` +
     SURVEY.map(sec => `<section class="card"><h2>${esc(sec.title)}</h2>${sec.qs.map(q => `<div class="q" data-q="${q.id}">${qHtml(q)}</div>`).join('')}</section>`).join('') +
     `<p id="form-err" class="error" style="text-align:center"></p><div class="actions"><button type="submit" id="send">إرسال الإجابات</button></div>`;
 
@@ -115,11 +132,17 @@ function renderSurvey() {
   ALL_QS.filter(q => q.type === 'multi').forEach(q => {
     f.querySelectorAll(`input[name="${q.id}"]`).forEach(inp => inp.addEventListener('change', () => {
       const checked = f.querySelectorAll(`input[name="${q.id}"]:checked`);
-      if (checked.length > q.max) inp.checked = false;
+      const counter = document.getElementById(q.id + '_count');
+      if (checked.length > q.max) {
+        inp.checked = false;
+        counter.textContent = `لا يمكن أكثر من ${q.max}`; counter.classList.add('over');
+        setTimeout(() => { counter.classList.remove('over'); counter.textContent = `اخترت ${q.max} من ${q.max}`; }, 1600);
+      } else counter.textContent = `اخترت ${checked.length} من ${q.max}`;
       const other = document.getElementById(q.id + '_other');
       if (other) other.classList.toggle('hidden', !f.querySelector(`input[name="${q.id}"][value="${OTHER}"]:checked`));
     }));
   });
+  ALL_QS.filter(q => q.type === 'likert').forEach(q => setupLikert(f.querySelector(`[data-lk="${q.id}"]`), q));
   // أسئلة تظهر بشرط (مثل أسئلة السكن لمن يقيم فيه)
   const applyShowIf = () => ALL_QS.filter(q => q.showIf).forEach(q => {
     f.querySelector(`[data-q="${q.id}"]`).classList.toggle('hidden', !isShown(q));
@@ -130,6 +153,30 @@ function renderSurvey() {
   ALL_QS.filter(q => q.showIf).forEach(q => f.querySelectorAll(`input[name="${q.showIf[0]}"]`).forEach(i => i.addEventListener('change', applyShowIf)));
   applyShowIf();
   f.onsubmit = onSubmit;
+}
+function setupLikert(box, q) {
+  const N = q.statements.length, cards = box.querySelectorAll('.lk-card'), dots = box.querySelectorAll('.lk-dot');
+  const answered = k => box.querySelector(`input[name="${q.id}_b${k}"]:checked`) && box.querySelector(`input[name="${q.id}_n${k}"]:checked`);
+  let cur = 0;
+  const show = k => {
+    cur = Math.max(0, Math.min(N - 1, k));
+    cards.forEach((c, i) => c.classList.toggle('hidden', i !== cur));
+    dots.forEach((d, i) => { d.classList.toggle('on', i === cur); d.classList.toggle('done', !!answered(i)); });
+    box.querySelector('.lk-prev').disabled = cur === 0;
+    box.querySelector('.lk-next').disabled = cur === N - 1;
+    box.querySelector('.lk-done').classList.toggle('hidden', ![...Array(N).keys()].every(answered));
+  };
+  box.showCard = show;
+  box.querySelector('.lk-prev').onclick = () => show(cur - 1);
+  box.querySelector('.lk-next').onclick = () => show(cur + 1);
+  dots.forEach(d => d.onclick = () => show(+d.dataset.k));
+  box.addEventListener('change', e => {
+    const k = +e.target.closest('.lk-card').dataset.k;
+    e.target.closest('.lk-card').classList.remove('err');
+    show(k);
+    if (answered(k) && k < N - 1) setTimeout(() => { if (cur === k) show(k + 1); }, 450);
+  });
+  show(0);
 }
 function isShown(q) {
   if (!q.showIf) return true;
@@ -159,10 +206,13 @@ function collect() {
     } else if (q.type === 'likert') {
       v = { before: [], now: [] };
       q.statements.forEach((_, k) => {
-        const b = f.querySelector(`[name="${q.id}_b${k}"]`).value, n = f.querySelector(`[name="${q.id}_n${k}"]`).value;
+        const b = f.querySelector(`input[name="${q.id}_b${k}"]:checked`)?.value, n = f.querySelector(`input[name="${q.id}_n${k}"]:checked`)?.value;
         v.before.push(b ? +b : null); v.now.push(n ? +n : null);
-        if (!b || !n) { missing.push(q.id); f.querySelector(`tr[data-k="${k}"]`).classList.add('err'); }
+        if (!b || !n) { missing.push(q.id); f.querySelector(`[data-lk="${q.id}"] .lk-card[data-k="${k}"]`).classList.add('err'); }
       });
+      // افتح أول جملة ناقصة ليراها الطالب
+      const box = f.querySelector(`[data-lk="${q.id}"]`), firstMissing = box.querySelector('.lk-card.err');
+      if (firstMissing) box.showCard(+firstMissing.dataset.k);
     }
     a[q.id] = v;
   });
@@ -174,7 +224,7 @@ async function onSubmit(e) {
   e.preventDefault();
   const { a, missing } = collect();
   if (missing.length) {
-    $('#form-err').textContent = `بقيت ${missing.length} من الأسئلة دون إجابة، وهي ملوّنة بالأحمر.`;
+    $('#form-err').textContent = `بقي ${missing.length} من الأسئلة بلا إجابة، وهي باللون الأحمر.`;
     document.querySelector(`[data-q="${missing[0]}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }

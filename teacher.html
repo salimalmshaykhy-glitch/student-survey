@@ -294,7 +294,7 @@ function renderCohort() {
         } else body = barsHtml(countsFor(q, ans), R);
         if (q.showIf) body = `<p class="note">من ${R} طالبًا ${q.showIf[1] === 'نعم' ? 'يقيمون في السكن' : 'يعودون إلى منازلهم يوميًا'}</p>` + body;
         const title = q.pair ? `<b>${ALL_QS.find(p => p.id === q.pair).n} و${q.n}.</b> ${esc(q.text.replace('الآن ', ''))} (قبل وبعد)` : `<b>${q.n}.</b> ${esc(q.text)}`;
-        return `<div class="card qcard" style="margin:0"><h3>${title}</h3>${body}${q.type === 'multi' ? '<p class="note">النسب من عدد المجيبين، وكل طالب اختار حتى 3.</p>' : ''}</div>`;
+        return `<div class="card qcard" style="margin:0"><h3>${title}</h3>${body}${q.type === 'multi' ? '<p class="note">النسب من عدد المجيبين، وكل طالب اختار 3 أو أقل.</p>' : ''}</div>`;
       }).join('')}
     </div>
   </section>`;
@@ -380,12 +380,12 @@ function showReport(code) {
     <h2>كيف يرى ابنكم تجربته</h2>
     <table class="data"><tbody>
       <tr><td class="t">${esc(qText('q16'))}</td><td>${ans('q16')}</td></tr>
-      <tr><td class="t">${esc(qText('q17').replace(' (اختر حتى 3)', ''))}</td><td>${ans('q17')}</td></tr>
+      <tr><td class="t">${esc(qText('q17').replace(/\s*\(اختر[^)]*\)/, ''))}</td><td>${ans('q17')}</td></tr>
       <tr><td class="t">${esc(qText('q20'))}</td><td>${ans('q20')}</td></tr>
       ${a.h1 === 'نعم' ? `<tr><td class="t">${esc(qText('h4'))}</td><td>${ans('h4')}</td></tr>
       <tr><td class="t">${esc(qText('h8'))}</td><td>${ans('h8')}</td></tr>` : a.h1 ? `<tr><td class="t">الإقامة</td><td>يعود إلى منزله يوميًا</td></tr>
       <tr><td class="t">${esc(qText('d2'))}</td><td>${ans('d2')} من 5</td></tr>
-      <tr><td class="t">${esc(qText('d3').replace(' (اختر حتى 3)', ''))}</td><td>${ans('d3')}</td></tr>` : ''}
+      <tr><td class="t">${esc(qText('d3').replace(/\s*\(اختر[^)]*\)/, ''))}</td><td>${ans('d3')}</td></tr>` : ''}
       <tr><td class="t">ساعات المذاكرة اليومية</td><td>في التاسع: ${ans('q5')}<br>في المعهد: ${ans('q11')}</td></tr>
     </tbody></table>
 

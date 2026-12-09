@@ -76,7 +76,7 @@ function demoData() {
         }
         if (q.type === 'essay') a[q.id] = 'إجابة تجريبية للسؤال ' + q.n + '.';
       });
-      a.h1 = rnd() < 0.8 ? 'نعم' : 'لا، أعود إلى منزلي يوميًا';
+      a.h1 = rnd() < 0.8 ? 'نعم' : DAY;
       ALL_QS.forEach(q => { if (q.showIf && a[q.showIf[0]] !== q.showIf[1]) a[q.id] = null; });
       a.q5 = pick(HOURS.slice(0, 2)); a.q11 = pick(HOURS.slice(1));
       responses.push({ time: '2026-12-20T08:00:00', code: s.code, name: s.name, answers: a });
