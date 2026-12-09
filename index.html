@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>استبيان الطلاب بعد الفصل الأول</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="inst" id="inst"></div>
+    <h1 id="title"></h1>
+  </header>
+  <div id="demo" class="demo-banner hidden">وضع التجربة: الإجابات لا تُحفظ. أضف رابط قاعدة البيانات في ملف config.js. رمز أي طالب تجريبي هو 1000 فما بعده بالترتيب.</div>
+
+  <!-- الخطوة 1: الدخول -->
+  <section id="step-login" class="card">
+    <h2>قبل أن تبدأ</h2>
+    <p>عزيزي الطالب، هذا الاستبيان يساعدنا على فهم تجربتك بين المدرسة والمعهد. إجاباتك لا تؤثر في درجاتك بأي شكل، ولا يوجد فيه جواب صحيح وآخر خاطئ. أجب بما تراه فعلًا، فصدقك هو ما يفيدك ويفيدنا.</p>
+    <label class="field" for="cls">الصف والشعبة</label>
+    <select id="cls"><option value="">جارٍ التحميل…</option></select>
+    <label class="field" for="name">الاسم</label>
+    <select id="name" disabled><option value="">اختر الصف أولًا</option></select>
+    <label class="field" for="code">رمز الطالب</label>
+    <input type="password" id="code" inputmode="numeric" autocomplete="off" placeholder="الرمز الذي أعطاك إياه المشرف">
+    <p id="login-err" class="error"></p>
+    <div class="actions"><button id="start">ابدأ الاستبيان</button></div>
+  </section>
+
+  <!-- الخطوة 2: الأسئلة -->
+  <form id="survey" class="hidden" novalidate></form>
+
+  <!-- الخطوة 3: الانتهاء -->
+  <section id="done" class="card msg hidden">
+    <div class="big">شكرًا لك، تم إرسال إجاباتك.</div>
+    <p class="note">يمكنك الآن إغلاق الصفحة.</p>
+  </section>
+</div>
+
+<script src="config.js"></script>
+<script src="questions.js"></script>
+<script src="api.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('#inst').textContent = CONFIG.INSTITUTE;
+$('#title').textContent = CONFIG.TITLE;
+if (DEMO) $('#demo').classList.remove('hidden');
+
+let students = [], me = null;
+
+// ---------- الدخول ----------
+API.list().then(r => {
+  students = r.students || [];
+  const classes = [...new Set(students.map(s => s.cls))];
+  $('#cls').innerHTML = '<option value="">اختر</option>' + classes.map(c => `<option>${esc(c)}</option>`).join('');
+}).catch(() => { $('#cls').innerHTML = '<option value="">تعذّر الاتصال</option>'; });
+
+$('#cls').onchange = () => {
+  const list = students.filter(s => s.cls === $('#cls').value);
+  $('#name').disabled = !list.length;
+  $('#name').innerHTML = '<option value="">اختر اسمك</option>' + list.map(s => `<option>${esc(s.name)}</option>`).join('');
+};
+
+$('#start').onclick = async () => {
+  const name = $('#name').value, code = $('#code').value.trim();
+  $('#login-err').textContent = '';
+  if (!name || !code) { $('#login-err').textContent = 'اختر اسمك واكتب رمزك.'; return; }
+  $('#start').disabled = true;
+  try {
+    const r = await API.verify(name, code);
+    if (!r.ok) { $('#login-err').textContent = 'الرمز غير صحيح لهذا الاسم.'; return; }
+    if (r.done) { $('#login-err').textContent = 'سبق أن أرسلت إجاباتك. راجع المشرف إن أردت التعديل.'; return; }
+    me = { name, code };
+    $('#step-login').classList.add('hidden');
+    renderSurvey();
+    $('#survey').classList.remove('hidden');
+    window.scrollTo(0, 0);
+  } catch (e) {
+    $('#login-err').textContent = 'تعذّر الاتصال، حاول مرة أخرى.';
+  } finally { $('#start').disabled = false; }
+};
+
+// ---------- عرض الأسئلة ----------
+function qHtml(q) {
+  const head = `<div class="qt"><b>${q.n}.</b>${esc(q.text)}</div>`;
+  if (q.type === 'single' || q.type === 'multi') {
+    const t = q.type === 'single' ? 'radio' : 'checkbox';
+    const opts = q.options.map(o => `<label class="opt"><input type="${t}" name="${q.id}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('');
+    const other = q.options.includes(OTHER) ? `<input type="text" class="hidden" id="${q.id}_other" placeholder="اذكره">` : '';
+    return head + `<div class="opts">${opts}</div>${other}`;
+  }
+  if (q.type === 'scale') {
+    const dots = [1, 2, 3, 4, 5].map(v => `<label><input type="radio" name="${q.id}" value="${v}">${v}</label>`).join('');
+    return head + `<div class="scale"><span class="end">${esc(q.low)}</span>${dots}<span class="end">${esc(q.high)}</span></div>`;
+  }
+  if (q.type === 'short') return head + `<input type="text" name="${q.id}">`;
+  if (q.type === 'essay') return head + `<textarea name="${q.id}"></textarea>`;
+  if (q.type === 'likert') {
+    const sel = n => `<select name="${n}"><option value="">—</option>${[1, 2, 3, 4, 5].map(v => `<option>${v}</option>`).join('')}</select>`;
+    const rows = q.statements.map((s, k) => `<tr data-k="${k}"><td class="st">${k + 1}. ${esc(s)}</td><td>${sel(q.id + '_b' + k)}</td><td>${sel(q.id + '_n' + k)}</td></tr>`).join('');
+    return head + `<table class="likert"><thead><tr><th style="text-align:right">العبارة</th><th>قبل المعهد</th><th>الآن</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  return head;
+}
+
+function renderSurvey() {
+  const f = $('#survey');
+  f.innerHTML = `<div class="card"><h2>أهلًا ${esc(me.name)}</h2><p class="note">أجب عن جميع الأسئلة، ثم اضغط «إرسال» في آخر الصفحة.</p></div>` +
+    SURVEY.map(sec => `<section class="card"><h2>${esc(sec.title)}</h2>${sec.qs.map(q => `<div class="q" data-q="${q.id}">${qHtml(q)}</div>`).join('')}</section>`).join('') +
+    `<p id="form-err" class="error" style="text-align:center"></p><div class="actions"><button type="submit" id="send">إرسال الإجابات</button></div>`;
+
+  // حد الاختيار المتعدد + خانة «غير ذلك»
+  ALL_QS.filter(q => q.type === 'multi').forEach(q => {
+    f.querySelectorAll(`input[name="${q.id}"]`).forEach(inp => inp.addEventListener('change', () => {
+      const checked = f.querySelectorAll(`input[name="${q.id}"]:checked`);
+      if (checked.length > q.max) inp.checked = false;
+      const other = document.getElementById(q.id + '_other');
+      if (other) other.classList.toggle('hidden', !f.querySelector(`input[name="${q.id}"][value="${OTHER}"]:checked`));
+    }));
+  });
+  // أسئلة تظهر بشرط (مثل أسئلة السكن لمن يقيم فيه)
+  const applyShowIf = () => ALL_QS.filter(q => q.showIf).forEach(q => {
+    f.querySelector(`[data-q="${q.id}"]`).classList.toggle('hidden', !isShown(q));
+    renumber();
+  });
+  // ترقيم متسلسل للأسئلة الظاهرة فقط
+  function renumber() { let n = 3; ALL_QS.forEach(q => { if (isShown(q)) f.querySelector(`[data-q="${q.id}"] .qt b`).textContent = (n++) + '.'; }); }
+  ALL_QS.filter(q => q.showIf).forEach(q => f.querySelectorAll(`input[name="${q.showIf[0]}"]`).forEach(i => i.addEventListener('change', applyShowIf)));
+  applyShowIf();
+  f.onsubmit = onSubmit;
+}
+function isShown(q) {
+  if (!q.showIf) return true;
+  const c = $('#survey').querySelector(`input[name="${q.showIf[0]}"]:checked`);
+  return !!c && c.value === q.showIf[1];
+}
+
+// ---------- جمع الإجابات والتحقق ----------
+function collect() {
+  const f = $('#survey'), a = {}, missing = [];
+  f.querySelectorAll('.err').forEach(e => e.classList.remove('err'));
+  ALL_QS.forEach(q => {
+    let v;
+    if (!isShown(q)) { a[q.id] = null; return; }
+    if (q.type === 'single' || q.type === 'scale') {
+      const c = f.querySelector(`input[name="${q.id}"]:checked`);
+      v = c ? (q.type === 'scale' ? +c.value : c.value) : '';
+      if (!v) missing.push(q.id);
+    } else if (q.type === 'multi') {
+      v = [...f.querySelectorAll(`input[name="${q.id}"]:checked`)].map(c => c.value);
+      if (!v.length) missing.push(q.id);
+      const o = document.getElementById(q.id + '_other');
+      if (o && v.includes(OTHER)) a[q.id + '_other'] = o.value.trim();
+    } else if (q.type === 'short' || q.type === 'essay') {
+      v = f.querySelector(`[name="${q.id}"]`).value.trim();
+      if (!v && !q.optional) missing.push(q.id);
+    } else if (q.type === 'likert') {
+      v = { before: [], now: [] };
+      q.statements.forEach((_, k) => {
+        const b = f.querySelector(`[name="${q.id}_b${k}"]`).value, n = f.querySelector(`[name="${q.id}_n${k}"]`).value;
+        v.before.push(b ? +b : null); v.now.push(n ? +n : null);
+        if (!b || !n) { missing.push(q.id); f.querySelector(`tr[data-k="${k}"]`).classList.add('err'); }
+      });
+    }
+    a[q.id] = v;
+  });
+  [...new Set(missing)].forEach(id => f.querySelector(`[data-q="${id}"]`).classList.add('err'));
+  return { a, missing: [...new Set(missing)] };
+}
+
+async function onSubmit(e) {
+  e.preventDefault();
+  const { a, missing } = collect();
+  if (missing.length) {
+    $('#form-err').textContent = `بقيت ${missing.length} من الأسئلة دون إجابة، وهي ملوّنة بالأحمر.`;
+    document.querySelector(`[data-q="${missing[0]}"]`).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  $('#send').disabled = true; $('#form-err').textContent = 'جارٍ الإرسال…';
+  try {
+    const r = await API.submit(me.name, me.code, a);
+    if (!r.ok) throw new Error(r.error || 'خطأ');
+    $('#survey').classList.add('hidden'); $('#done').classList.remove('hidden'); window.scrollTo(0, 0);
+  } catch (err) {
+    $('#form-err').textContent = 'لم يتم الإرسال: ' + err.message + '. حاول مرة أخرى.';
+    $('#send').disabled = false;
+  }
+}
+</script>
+</body>
+</html>
