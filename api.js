@@ -33,6 +33,14 @@ const API = {
     if (DEMO) return { ok: true, demo: true };
     return apiPost({ action: 'submit', name, code, answers });
   },
+  async saveStudents(pass, students) {
+    if (DEMO) { demoData().students = students; return { ok: true, demo: true }; }
+    return apiPost({ action: 'saveStudents', pass, students });
+  },
+  async deleteResponse(pass, code) {
+    if (DEMO) { const d = demoData(); d.responses = d.responses.filter(r => r.code !== code); return { ok: true }; }
+    return apiPost({ action: 'deleteResponse', pass, code });
+  },
   async data(pass) {
     if (DEMO) return { ok: true, ...demoData() };
     return apiGet({ action: 'data', pass });

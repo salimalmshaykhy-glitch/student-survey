@@ -44,6 +44,8 @@
   .essay .qq { color: var(--muted); font-size: 14px; }
   .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .toolbar select { max-width: 340px; }
+  nav.actions-bar { margin-top: 0; }
+  nav.tabs button.danger { color: var(--bad); border-color: #e8c4bd; }
   @media print {
     body { background: #fff; font-size: 14px; }
     .noprint, header.top, nav.tabs, .demo-banner { display: none !important; }
@@ -71,11 +73,18 @@
     <nav class="tabs noprint">
       <button data-tab="cohort" class="on">الدفعة كاملة</button>
       <button data-tab="report">تقرير طالب لولي الأمر</button>
+      <button data-tab="entry">إدخال البيانات</button>
+    </nav>
+    <nav class="tabs actions-bar noprint">
+      <button id="present" class="ghost">▶ عرض تقديمي</button>
+      <button id="printall" class="ghost">🖨 طباعة كل التقارير</button>
       <button id="csv" class="ghost">تنزيل البيانات (Excel)</button>
       <button id="reload" class="ghost">تحديث</button>
+      <button id="logout" class="ghost danger">خروج</button>
     </nav>
     <div id="tab-cohort"></div>
     <div id="tab-report" class="hidden"></div>
+    <div id="tab-entry" class="hidden"></div>
   </div>
 </div>
 
@@ -100,7 +109,7 @@ async function load() {
     if (!r.ok) { $('#login-err').textContent = r.error || 'تعذّر الدخول'; return; }
     prepare(r);
     $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-    renderCohort(); renderReportShell();
+    renderAll();
   } catch (e) { $('#login-err').textContent = 'تعذّر الاتصال بقاعدة البيانات.'; }
   finally { $('#go').disabled = false; }
 }
@@ -109,8 +118,7 @@ $('#pass').onkeydown = e => { if (e.key === 'Enter') load(); };
 $('#reload').onclick = load;
 document.querySelectorAll('nav.tabs button[data-tab]').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav.tabs button[data-tab]').forEach(x => x.classList.toggle('on', x === b));
-  $('#tab-cohort').classList.toggle('hidden', b.dataset.tab !== 'cohort');
-  $('#tab-report').classList.toggle('hidden', b.dataset.tab !== 'report');
+  ['cohort', 'report', 'entry'].forEach(t => $('#tab-' + t).classList.toggle('hidden', b.dataset.tab !== t));
 });
 
 // ---------- الحسابات ----------
@@ -183,13 +191,13 @@ function pairBarsHtml(q, pq, answers) {
   }).join('')}</div>`;
 }
 
-function scatterSvg() {
+function scatterSvg(anon = false, maxW = 460) {
   const pts = D.students.filter(s => D.ranks.eTest[s.code] && D.ranks.sem1[s.code]);
   const n = D.N, W = 460, H = 380, P = 44;
   const x = r => P + (r - 1) / Math.max(1, n - 1) * (W - P * 2);
   const y = r => P / 2 + (r - 1) / Math.max(1, n - 1) * (H - P * 1.5);
   const color = { same: '#6b7a84', up: '#2f7d4f', down: '#b3412f' };
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;direction:ltr">
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${maxW}px;direction:ltr">
     <line x1="${x(1)}" y1="${y(1)}" x2="${x(n)}" y2="${y(n)}" stroke="#c9c2b3" stroke-dasharray="4 4"/>
     <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#d8d2c4"/>
     <line x1="${P}" y1="${P / 2}" x2="${P}" y2="${H - P}" stroke="#d8d2c4"/>
@@ -199,7 +207,7 @@ function scatterSvg() {
     <text x="${x(n)}" y="${H - P + 16}" text-anchor="middle" font-size="12" fill="#66717a">${n}</text>
     <text x="${P - 8}" y="${y(1) + 4}" text-anchor="end" font-size="12" fill="#66717a">1</text>
     <text x="${P - 8}" y="${y(n) + 4}" text-anchor="end" font-size="12" fill="#66717a">${n}</text>
-    ${pts.map(s => `<circle cx="${x(D.ranks.eTest[s.code])}" cy="${y(D.ranks.sem1[s.code])}" r="5" fill="${color[s.status]}" fill-opacity=".85"><title>${esc(s.name)}: ${fmt(D.ranks.eTest[s.code], 0)} ← ${fmt(D.ranks.sem1[s.code], 0)}</title></circle>`).join('')}
+    ${pts.map(s => `<circle cx="${x(D.ranks.eTest[s.code])}" cy="${y(D.ranks.sem1[s.code])}" r="5" fill="${color[s.status]}" fill-opacity=".85">${anon ? '' : `<title>${esc(s.name)}: ${fmt(D.ranks.eTest[s.code], 0)} ← ${fmt(D.ranks.sem1[s.code], 0)}</title>`}</circle>`).join('')}
   </svg>`;
 }
 
@@ -343,9 +351,10 @@ function openReport(code) {
   $('#pick').value = code; showReport(code); window.scrollTo(0, 0);
 }
 
-function showReport(code) {
+function showReport(code) { $('#report').innerHTML = reportHtml(code); }
+function reportHtml(code) {
   const s = D.students.find(x => x.code === code);
-  if (!s) { $('#report').innerHTML = ''; return; }
+  if (!s) return '';
   const a = D.byCode[code] || {}, N = D.N, rk = D.ranks, rg = g9Range();
   const rS = rk.sem1[code], rE = rk.eTest[code];
   const pct = rS ? Math.max(1, Math.ceil(rS / CONFIG.APPLICANTS * 100)) : null;
@@ -361,7 +370,7 @@ function showReport(code) {
   const ans = id => { const v = a[id]; return Array.isArray(v) ? v.map(esc).join('، ') + (a[id + '_other'] ? '، ' + esc(a[id + '_other']) : '') : esc(v ?? '—'); };
   const qText = id => ALL_QS.find(q => q.id === id).text;
 
-  $('#report').innerHTML = `<section class="card report">
+  return `<section class="card report">
     <div class="sub">${esc(CONFIG.INSTITUTE)} — تقرير الطالب بعد الفصل الأول</div>
     <h1>${esc(s.name)}</h1>
     <div class="sub">${esc(s.cls)}${a.q3 ? ' · المدرسة السابقة: ' + esc(a.q3) : ''}</div>
@@ -424,7 +433,7 @@ $('#csv').onclick = () => {
   link.href = URL.createObjectURL(blob); link.download = 'نتائج الاستبيان.csv'; link.click();
 };
 
-if (DEMO) load();
 </script>
+<script src="teacher-extra.js"></script>
 </body>
 </html>
